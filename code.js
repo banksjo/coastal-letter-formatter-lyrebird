@@ -64,8 +64,15 @@ window.formatCoastalLetter=function(){
  for(i=0;i<rows.length;i++){var r=rows[i],p=r.p;if(r.drop){if(typeof p.Delete!=='function')return 'ERROR: Paragraph deletion not supported; no changes made.';continue;}var required=['RemoveAllElements','AddElement','SetIndLeft','SetIndFirstLine','SetSpacingBefore','SetSpacingAfter'];for(var q=0;q<required.length;q++){if(typeof p[required[q]]!=='function')return 'ERROR: Missing '+required[q]+' at body paragraph '+(i+1)+'; no changes made.';}if(raw(p,true).trim()!==txt(p)&&typeof p.SetNumbering!=='function')return 'ERROR: Native numbering detected but SetNumbering unavailable; no changes made.';if(/\n/.test(r.t))return 'ERROR: Multiple lines inside body paragraph '+(i+1)+'; no changes made. Formatter needs soft-break support.';}
  function optional(p,m,args){if(typeof p[m]==='function')p[m].apply(p,args);}
  var probe=Api.CreateRun();var methods=['AddText','SetFontFamily','SetFontSize','SetBold','SetItalic','SetUnderline','SetColor'];for(var q=0;q<methods.length;q++)if(typeof probe[methods[q]]!=='function')return 'ERROR: Missing run API '+methods[q]+'; no changes made.';
- function color(hex){if(typeof Api.HexColor==='function')return Api.HexColor(hex);return hex===C.green?Api.RGB(6,108,107):Api.RGB(0,0,0);}
- function add(p,t,b,it,h){var run=Api.CreateRun();run.AddText(t);run.SetFontFamily(C.font);run.SetFontSize(h?C.heading:C.body);run.SetBold(b);run.SetItalic(it);run.SetUnderline(false);run.SetColor(color(h?C.green:'#000000'));p.AddElement(run);}
+ function setColor(run,heading){
+  if(typeof Api.HexColor==='function')return run.SetColor(Api.HexColor(heading?C.green:'#000000'));
+  // Legacy Word API accepts three numeric RGB arguments directly.
+  return run.SetColor(heading?6:0,heading?108:0,heading?107:0);
+ }
+ // Exercise both colours on a detached run before changing any live paragraph.
+ setColor(probe,true);setColor(probe,false);
+ function makeRun(t,b,it,h){var run=Api.CreateRun();run.AddText(t);run.SetFontFamily(C.font);run.SetFontSize(h?C.heading:C.body);run.SetBold(b);run.SetItalic(it);run.SetUnderline(false);setColor(run,h);return run;}
+ for(i=0;i<rows.length;i++){var r=rows[i];if(r.drop)continue;r.runs=r.split?[makeRun(r.out.slice(0,r.split),true,false,false),makeRun(r.out.slice(r.split),false,false,false)]:[makeRun(r.out,r.kind==='heading'||r.kind==='diagnosis',r.kind==='investigation',r.kind==='heading')];}
  for(i=0;i<rows.length;i++){
   var r=rows[i],p=r.p;if(r.drop)continue;
   // Remove native numbering only if present; check result before rebuilding text.
@@ -74,12 +81,12 @@ window.formatCoastalLetter=function(){
   p.SetSpacingBefore(r.kind==='heading'?(r.h==='CLINICAL IMPRESSION'?C.impressionBefore:C.before):(r.history?r.historySpace:(r.opening?(i>0&&rows[i-1].kind==='gap'?120:390):0)),false);p.SetSpacingAfter(0,false);
   optional(p,'SetSpacingLine',[C.line,'auto']);optional(p,'SetJc',['left']);optional(p,'SetContextualSpacing',[false]);optional(p,'SetKeepNext',[r.kind==='heading'||r.kind==='investigation'||(r.kind==='diagnosis'&&i+1<rows.length&&rows[i+1].kind==='sub')]);optional(p,'SetKeepLines',[false]);optional(p,'SetWidowControl',[true]);
   p.RemoveAllElements();
-  if(r.split){add(p,r.out.slice(0,r.split),true,false,false);add(p,r.out.slice(r.split),false,false,false);}else add(p,r.out,r.kind==='heading'||r.kind==='diagnosis',r.kind==='investigation',r.kind==='heading');
+  for(var z=0;z<r.runs.length;z++)p.AddElement(r.runs[z]);
   if(txt(p)!==r.out)return 'ERROR: Paragraph text verification failed. Undo formatting before continuing.';
  }
  ps[end].SetSpacingBefore(closingSpace,false);ps[end].SetSpacingAfter(0,false);
  for(i=rows.length-1;i>=0;i--)if(rows[i].drop){rows[i].p.Delete();removed++;}
- return 'OK: v34 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' blank/placeholder paragraphs. Review before saving.';
+ return 'OK: v35 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' blank/placeholder paragraphs. Review before saving.';
  }catch(e){return 'ERROR: '+(e.message||e)+'. Undo formatting if any changes occurred.';}
  },false,true,function(result){clearTimeout(watchdog);btn.disabled=false;status(result||'ERROR: No confirmation returned by editor. Review document before saving.');});
  } catch(e){clearTimeout(watchdog);btn.disabled=false;status('ERROR: '+(e.message||e));}
@@ -87,8 +94,8 @@ window.formatCoastalLetter=function(){
 window.testCoastalConnection=function(){
  var el=document.getElementById('testBtn');el.disabled=true;status('Testing editor connection (read only)…');
  var timer=setTimeout(function(){el.disabled=false;status('ERROR: Editor did not answer the read-only test.');},15000);
- try{window.Asc.plugin.callCommand(function(){try{var doc=Api.GetDocument(),ps=doc.GetAllParagraphs(),a=-1,b=-1;for(var i=0;i<ps.length;i++){var t=ps[i].GetText().trim();if(a<0&&/^Dear\b/i.test(t))a=i;else if(a>=0&&/^(Yours\s+(sincerely|faithfully)|Kind regards|Best regards)\b/i.test(t)){b=i;break;}}return 'Connection OK; paragraphs: '+ps.length+'; body boundaries: '+(a>=0&&b>a?'found':'NOT FOUND');}catch(e){return 'ERROR: '+(e.message||e);}},false,false,function(result){clearTimeout(timer);el.disabled=false;status(result||'ERROR: No response data returned.');});}catch(e){clearTimeout(timer);el.disabled=false;status('ERROR: '+(e.message||e));}
+ try{window.Asc.plugin.callCommand(function(){try{var doc=Api.GetDocument(),ps=doc.GetAllParagraphs(),a=-1,b=-1;for(var i=0;i<ps.length;i++){var t=ps[i].GetText().trim();if(a<0&&/^Dear\b/i.test(t))a=i;else if(a>=0&&/^(Yours\s+(sincerely|faithfully)|Kind regards|Best regards)\b/i.test(t)){b=i;break;}}var run=Api.CreateRun();var modern=typeof Api.HexColor==='function';if(modern){run.SetColor(Api.HexColor('#066C6B'));run.SetColor(Api.HexColor('#000000'));}else{run.SetColor(6,108,107);run.SetColor(0,0,0);}return 'Connection OK; paragraphs: '+ps.length+'; body boundaries: '+(a>=0&&b>a?'found':'NOT FOUND')+'; colour test: '+(modern?'HEX':'legacy RGB')+' accepted';}catch(e){return 'ERROR: '+(e.message||e);}},false,false,function(result){clearTimeout(timer);el.disabled=false;status(result||'ERROR: No response data returned.');});}catch(e){clearTimeout(timer);el.disabled=false;status('ERROR: '+(e.message||e));}
 };
-window.Asc.plugin.init=function(){status('Coastal Formatter v34 loaded — click Format current letter.');};
+window.Asc.plugin.init=function(){status('Coastal Formatter v35 loaded — click Format current letter.');};
 window.Asc.plugin.button=function(){this.executeCommand('close','');};
 })(window);
