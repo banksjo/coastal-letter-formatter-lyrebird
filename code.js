@@ -61,8 +61,9 @@ window.formatCoastalLetter=function(){
  // Preserve equivalent closing gap if source has fewer than two blank paragraphs.
  var closingSpace=(2-blanks)*270;
  // Check required methods before editing. Refuse rather than silently pretend success.
- for(i=0;i<rows.length;i++){var r=rows[i],p=r.p;if(r.drop){if(typeof p.Delete!=='function')return 'ERROR: Paragraph deletion not supported; no changes made.';continue;}if(typeof p.RemoveAllElements!=='function'||typeof p.AddElement!=='function'||typeof p.SetNumbering!=='function')return 'ERROR: Required paragraph API unavailable; no changes made.';}
+ for(i=0;i<rows.length;i++){var r=rows[i],p=r.p;if(r.drop){if(typeof p.Delete!=='function')return 'ERROR: Paragraph deletion not supported; no changes made.';continue;}var required=['RemoveAllElements','AddElement','SetIndLeft','SetIndFirstLine','SetSpacingBefore','SetSpacingAfter'];for(var q=0;q<required.length;q++){if(typeof p[required[q]]!=='function')return 'ERROR: Missing '+required[q]+' at body paragraph '+(i+1)+'; no changes made.';}if(raw(p,true).trim()!==txt(p)&&typeof p.SetNumbering!=='function')return 'ERROR: Native numbering detected but SetNumbering unavailable; no changes made.';if(/\n/.test(r.t))return 'ERROR: Multiple lines inside body paragraph '+(i+1)+'; no changes made. Formatter needs soft-break support.';}
  function optional(p,m,args){if(typeof p[m]==='function')p[m].apply(p,args);}
+ var probe=Api.CreateRun();var methods=['AddText','SetFontFamily','SetFontSize','SetBold','SetItalic','SetUnderline','SetColor'];for(var q=0;q<methods.length;q++)if(typeof probe[methods[q]]!=='function')return 'ERROR: Missing run API '+methods[q]+'; no changes made.';
  function color(hex){if(typeof Api.HexColor==='function')return Api.HexColor(hex);return hex===C.green?Api.RGB(6,108,107):Api.RGB(0,0,0);}
  function add(p,t,b,it,h){var run=Api.CreateRun();run.AddText(t);run.SetFontFamily(C.font);run.SetFontSize(h?C.heading:C.body);run.SetBold(b);run.SetItalic(it);run.SetUnderline(false);run.SetColor(color(h?C.green:'#000000'));p.AddElement(run);}
  for(i=0;i<rows.length;i++){
@@ -78,9 +79,9 @@ window.formatCoastalLetter=function(){
  }
  ps[end].SetSpacingBefore(closingSpace,false);ps[end].SetSpacingAfter(0,false);
  for(i=rows.length-1;i>=0;i--)if(rows[i].drop){rows[i].p.Delete();removed++;}
- return 'OK: v33 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' blank/placeholder paragraphs. Review before saving.';
+ return 'OK: v34 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' blank/placeholder paragraphs. Review before saving.';
  }catch(e){return 'ERROR: '+(e.message||e)+'. Undo formatting if any changes occurred.';}
- },true,true,function(result){clearTimeout(watchdog);btn.disabled=false;status(result||'ERROR: No confirmation returned by editor. Review document before saving.');});
+ },false,true,function(result){clearTimeout(watchdog);btn.disabled=false;status(result||'ERROR: No confirmation returned by editor. Review document before saving.');});
  } catch(e){clearTimeout(watchdog);btn.disabled=false;status('ERROR: '+(e.message||e));}
 };
 window.testCoastalConnection=function(){
@@ -88,6 +89,6 @@ window.testCoastalConnection=function(){
  var timer=setTimeout(function(){el.disabled=false;status('ERROR: Editor did not answer the read-only test.');},15000);
  try{window.Asc.plugin.callCommand(function(){try{var doc=Api.GetDocument(),ps=doc.GetAllParagraphs(),a=-1,b=-1;for(var i=0;i<ps.length;i++){var t=ps[i].GetText().trim();if(a<0&&/^Dear\b/i.test(t))a=i;else if(a>=0&&/^(Yours\s+(sincerely|faithfully)|Kind regards|Best regards)\b/i.test(t)){b=i;break;}}return 'Connection OK; paragraphs: '+ps.length+'; body boundaries: '+(a>=0&&b>a?'found':'NOT FOUND');}catch(e){return 'ERROR: '+(e.message||e);}},false,false,function(result){clearTimeout(timer);el.disabled=false;status(result||'ERROR: No response data returned.');});}catch(e){clearTimeout(timer);el.disabled=false;status('ERROR: '+(e.message||e));}
 };
-window.Asc.plugin.init=function(){status('Coastal Formatter v33 loaded — click Format current letter.');};
+window.Asc.plugin.init=function(){status('Coastal Formatter v34 loaded — click Format current letter.');};
 window.Asc.plugin.button=function(){this.executeCommand('close','');};
 })(window);
