@@ -3,6 +3,8 @@
 function status(s){document.getElementById('status').textContent=s;}
 window.formatCoastalLetter=function(){
  var btn=document.getElementById('formatBtn'); btn.disabled=true; status('Formatting…');
+ var watchdog=setTimeout(function(){btn.disabled=false;status('ERROR: Editor did not return a result. Check document before retrying.');},15000);
+ try {
  window.Asc.plugin.callCommand(function(){
  try{
  var C={font:'Arial',body:22,heading:24,green:'#066C6B',before:270,impressionBefore:390,indent:240,line:252,historyBefore:230,closingBefore:0};
@@ -76,10 +78,16 @@ window.formatCoastalLetter=function(){
  }
  ps[end].SetSpacingBefore(closingSpace,false);ps[end].SetSpacingAfter(0,false);
  for(i=rows.length-1;i>=0;i--)if(rows[i].drop){rows[i].p.Delete();removed++;}
- return 'OK: v32 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' blank/placeholder paragraphs. Review before saving.';
+ return 'OK: v33 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' blank/placeholder paragraphs. Review before saving.';
  }catch(e){return 'ERROR: '+(e.message||e)+'. Undo formatting if any changes occurred.';}
- },true,true,function(result){btn.disabled=false;status(result||'ERROR: No confirmation returned by editor. Review document before saving.');});
+ },true,true,function(result){clearTimeout(watchdog);btn.disabled=false;status(result||'ERROR: No confirmation returned by editor. Review document before saving.');});
+ } catch(e){clearTimeout(watchdog);btn.disabled=false;status('ERROR: '+(e.message||e));}
 };
-window.Asc.plugin.init=function(){status('Coastal Formatter v32 loaded — click Format current letter.');};
+window.testCoastalConnection=function(){
+ var el=document.getElementById('testBtn');el.disabled=true;status('Testing editor connection (read only)…');
+ var timer=setTimeout(function(){el.disabled=false;status('ERROR: Editor did not answer the read-only test.');},15000);
+ try{window.Asc.plugin.callCommand(function(){try{var doc=Api.GetDocument(),ps=doc.GetAllParagraphs(),a=-1,b=-1;for(var i=0;i<ps.length;i++){var t=ps[i].GetText().trim();if(a<0&&/^Dear\b/i.test(t))a=i;else if(a>=0&&/^(Yours\s+(sincerely|faithfully)|Kind regards|Best regards)\b/i.test(t)){b=i;break;}}return 'Connection OK; paragraphs: '+ps.length+'; body boundaries: '+(a>=0&&b>a?'found':'NOT FOUND');}catch(e){return 'ERROR: '+(e.message||e);}},false,false,function(result){clearTimeout(timer);el.disabled=false;status(result||'ERROR: No response data returned.');});}catch(e){clearTimeout(timer);el.disabled=false;status('ERROR: '+(e.message||e));}
+};
+window.Asc.plugin.init=function(){status('Coastal Formatter v33 loaded — click Format current letter.');};
 window.Asc.plugin.button=function(){this.executeCommand('close','');};
 })(window);
