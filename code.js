@@ -22,7 +22,7 @@ window.formatCoastalLetter=function(){
   var p=ps[i],t=txt(p),h=head(t);rows.push({p:p,t:t,h:h,drop:!t,kind:'body'});
  }
  // Only delete headings with no content or an isolated placeholder. Never delete narrative.
- for(i=0;i<rows.length;i++)if(rows[i].h){var j=i+1;while(j<rows.length&&!rows[j].t)j++;if(j===rows.length||rows[j].h){rows[i].drop=true;}else if(empty(rows[j].t)){rows[i].drop=true;rows[j].drop=true;}}
+ for(i=0;i<rows.length;i++)if(rows[i].h){var j=i+1;while(j<rows.length&&!rows[j].t)j++;if(j===rows.length||rows[j].h){rows[i].drop=true;}else if(empty(rows[j].t)){var k=j+1;while(k<rows.length&&!rows[k].t)k++;if(k===rows.length||rows[k].h){rows[i].drop=true;rows[j].drop=true;}}}
  var count=0, historyStarted=false, preambleContent=0;
  for(i=0;i<rows.length;i++){
   var r=rows[i];if(r.drop)continue;
@@ -36,18 +36,42 @@ window.formatCoastalLetter=function(){
    if(mode==='INVESTIGATIONS'&&(/^\*[^*]+\*$/.test(t)||/^(?:(?:complex|diagnostic|ambulatory|in-lab|home|postural)\s+)?(?:RFTs?|PFTs?|PSG|CT\b|HRCT\b|CTPA\b|CXR\b|PET\b|MRI\b|spirometry|blood tests?|ABG\b|VBG\b|6MWT\b|echocardiogram|ECG\b|bronchoscopy|EBUS\b|pathology|sputum|sleep study|polysomnography|(?:CPAP|APAP|PAP|NIV|ASV|BPAP|VAuto)\s+(?:download|titration)|MSLT\b|MWT\b|actigraphy|oximetry)/i.test(t)&&/\s[–—-]\s/.test(t))){r.kind='investigation';r.out=t.replace(/^\*|\*$/g,'');}
   }
  }
+ // New reference: one bullet per investigation, bold italic label, regular results.
+ // Restrict conversions to recognised investigation titles inside INVESTIGATIONS.
+ function invName(t){return /^(?:(?:complex|diagnostic|ambulatory|in-lab|home|postural)\s+)?(?:RFTs?|PFTs?|PSG|CT\b|HRCT\b|CTPA\b|CXR\b|PET\b|MRI\b|spirometry|blood tests?|ABG\b|VBG\b|6MWT\b|echocardiogram|ECG\b|bronchoscopy|EBUS\b|pathology|sputum|sleep study|polysomnography|(?:CPAP|APAP|PAP|NIV|ASV|BPAP|VAuto)\s+(?:download|titration)|MSLT\b|MWT\b|actigraphy|oximetry|microbiology|CPET\b|FeNO\b|RHC\b|pleural fluid|mannitol|methacholine)/i.test(t);}
+ var inInv=false, merged=0;
+ for(i=0;i<rows.length;i++){
+  var r=rows[i];if(r.h){inInv=r.h==='INVESTIGATIONS';continue;}if(r.drop||!inInv)continue;
+  var clean=r.t.replace(/^\s*[•·]\s*/,'').replace(/^\*+|\*+$/g,'');
+  if(!invName(clean))continue;
+  var inline=clean.match(/^(.+?\([^()]+\)):\s*(.+)$/), title='', result='';
+  if(inline){title=inline[1]+':';result=inline[2];}
+  else {
+   var parts=clean.match(/^(.+?)\s+[–—-]\s+(.+)$/);
+   // Require metadata-like title, not a clinical result sentence with a dash.
+   if(!parts||parts[1].length>80||parts[2].length>120||/[;.!?]/.test(parts[1])||!/\b(?:\d{4}|\d{1,2}\/\d{1,2}\/\d{2,4})\b/.test(parts[2])&&r.kind!=='investigation')continue;
+   var j=i+1;while(j<rows.length&&rows[j].drop&&!rows[j].t)j++;
+   if(j>=rows.length||rows[j].h||rows[j].drop||rows[j].kind==='investigation'||invName(rows[j].t)&&/\s[–—-]\s|\):/.test(rows[j].t))continue;
+   title=parts[1]+' ('+parts[2]+'):';result=rows[j].t;
+   // All result wording is transferred before the old paragraph is deleted.
+   rows[j].drop=true;rows[j].mergedInto=i;merged++;
+  }
+  r.kind='invbullet';r.split=0;r.label=title;r.result=result;r.out='•    '+title+' '+result;
+ }
  // Match the Word reference: one blank line before opening and history, two before sign-off.
  // Prefer explicit CLINICAL HISTORY marker. It becomes a blank paragraph, not a visible heading.
- var prior='', sectionBodies=0, historyFound=false, first=-1;
+ var prior='', sectionBodies=0, historyFound=false, historyActive=false, first=-1;
+ var hasHistoryMarker=rows.some(function(x){return !x.drop&&x.h==='CLINICAL HISTORY';});
  for(i=0;i<rows.length;i++){
   var rr=rows[i];if(rr.drop)continue;
   if(first<0)first=i;
-  if(rr.h){prior=rr.h;sectionBodies=0;continue;}
+  if(rr.h){prior=rr.h;sectionBodies=0;historyActive=false;continue;}
+  if(historyActive&&rr.kind==='body')rr.historyContinuation=true;
   if(rr.kind==='body'&&!historyFound){
    var early=['ASSESSMENT / KEY ISSUES','BACKGROUND MEDICAL HISTORY','MEDICATIONS','ADVERSE DRUG REACTIONS'].indexOf(prior)>=0;
    var gap=i>0&&rows[i-1].drop;
-   if(prior==='CLINICAL HISTORY'||(early&&(prior==='ASSESSMENT / KEY ISSUES'||(sectionBodies>0&&gap)))){
-    rr.history=true;historyFound=true;
+   if(prior==='CLINICAL HISTORY'||(!hasHistoryMarker&&early&&(prior==='ASSESSMENT / KEY ISSUES'||(sectionBodies>0&&gap)))){
+    rr.history=true;historyFound=true;historyActive=true;
     if(prior!=='CLINICAL HISTORY'&&gap&&!rows[i-1].t){rows[i-1].drop=false;rows[i-1].kind='gap';rows[i-1].out='';}
     // If no blank paragraph exists, equivalent paragraph spacing is used.
     rr.historySpace=(prior==='CLINICAL HISTORY'||(i>0&&rows[i-1].kind==='gap'))?C.historyBefore:500;
@@ -61,7 +85,7 @@ window.formatCoastalLetter=function(){
  // Preserve equivalent closing gap if source has fewer than two blank paragraphs.
  var closingSpace=(2-blanks)*270;
  // Check required methods before editing. Refuse rather than silently pretend success.
- for(i=0;i<rows.length;i++){var r=rows[i],p=r.p;if(r.drop){if(typeof p.Delete!=='function')return 'ERROR: Paragraph deletion not supported; no changes made.';continue;}var required=['RemoveAllElements','AddElement','SetIndLeft','SetIndFirstLine','SetSpacingBefore','SetSpacingAfter'];for(var q=0;q<required.length;q++){if(typeof p[required[q]]!=='function')return 'ERROR: Missing '+required[q]+' at body paragraph '+(i+1)+'; no changes made.';}if(raw(p,true).trim()!==txt(p)&&typeof p.SetNumbering!=='function')return 'ERROR: Native numbering detected but SetNumbering unavailable; no changes made.';if(/\n/.test(r.t))return 'ERROR: Multiple lines inside body paragraph '+(i+1)+'; no changes made. Formatter needs soft-break support.';}
+ for(i=0;i<rows.length;i++){var r=rows[i],p=r.p;if(r.drop){if(r.mergedInto!==undefined&&/\n/.test(r.t))return 'ERROR: Multi-line investigation result; no changes made.';if(typeof p.Delete!=='function')return 'ERROR: Paragraph deletion not supported; no changes made.';continue;}var required=['RemoveAllElements','AddElement','SetIndLeft','SetIndFirstLine','SetSpacingBefore','SetSpacingAfter'];for(var q=0;q<required.length;q++){if(typeof p[required[q]]!=='function')return 'ERROR: Missing '+required[q]+' at body paragraph '+(i+1)+'; no changes made.';}if(raw(p,true).trim()!==txt(p)&&typeof p.SetNumbering!=='function')return 'ERROR: Native numbering detected but SetNumbering unavailable; no changes made.';if(/\n/.test(r.t))return 'ERROR: Multiple lines inside body paragraph '+(i+1)+'; no changes made. Formatter needs soft-break support.';}
  function optional(p,m,args){if(typeof p[m]==='function')p[m].apply(p,args);}
  var probe=Api.CreateRun();var methods=['AddText','SetFontFamily','SetFontSize','SetBold','SetItalic','SetUnderline','SetColor'];for(var q=0;q<methods.length;q++)if(typeof probe[methods[q]]!=='function')return 'ERROR: Missing run API '+methods[q]+'; no changes made.';
  function setColor(run,heading){
@@ -72,13 +96,13 @@ window.formatCoastalLetter=function(){
  // Exercise both colours on a detached run before changing any live paragraph.
  setColor(probe,true);setColor(probe,false);
  function makeRun(t,b,it,h){var run=Api.CreateRun();run.AddText(t);run.SetFontFamily(C.font);run.SetFontSize(h?C.heading:C.body);run.SetBold(b);run.SetItalic(it);run.SetUnderline(false);setColor(run,h);return run;}
- for(i=0;i<rows.length;i++){var r=rows[i];if(r.drop)continue;r.runs=r.split?[makeRun(r.out.slice(0,r.split),true,false,false),makeRun(r.out.slice(r.split),false,false,false)]:[makeRun(r.out,r.kind==='heading'||r.kind==='diagnosis',r.kind==='investigation',r.kind==='heading')];}
+ for(i=0;i<rows.length;i++){var r=rows[i];if(r.drop)continue;r.runs=r.kind==='invbullet'?[makeRun('•    ',false,false,false),makeRun(r.label,true,true,false),makeRun(' '+r.result,false,false,false)]:r.split?[makeRun(r.out.slice(0,r.split),true,false,false),makeRun(r.out.slice(r.split),false,false,false)]:[makeRun(r.out,r.kind==='heading'||r.kind==='diagnosis',r.kind==='investigation',r.kind==='heading')];}
  for(i=0;i<rows.length;i++){
   var r=rows[i],p=r.p;if(r.drop)continue;
   // Remove native numbering only if present; check result before rebuilding text.
   if(raw(p,true).trim()!==txt(p)){p.SetNumbering(null);if(raw(p,true).trim()!==txt(p))return 'ERROR: This editor cannot clear native numbering. Undo formatting before continuing.';}
-  p.SetIndLeft(r.kind==='sub'?480:(r.kind==='diagnosis'||r.kind==='plan'?C.indent:0));p.SetIndFirstLine(r.kind==='sub'?-200:(r.kind==='diagnosis'||r.kind==='plan'?-C.indent:0));
-  p.SetSpacingBefore(r.kind==='heading'?(r.h==='CLINICAL IMPRESSION'?C.impressionBefore:C.before):(r.history?r.historySpace:(r.opening?(i>0&&rows[i-1].kind==='gap'?120:390):0)),false);p.SetSpacingAfter(0,false);
+  p.SetIndLeft(r.kind==='invbullet'?720:r.kind==='sub'?480:(r.kind==='diagnosis'||r.kind==='plan'?C.indent:0));p.SetIndFirstLine(r.kind==='invbullet'?-360:r.kind==='sub'?-200:(r.kind==='diagnosis'||r.kind==='plan'?-C.indent:0));
+  p.SetSpacingBefore(r.kind==='heading'?(r.h==='CLINICAL IMPRESSION'?C.impressionBefore:C.before):(r.history?r.historySpace:(r.historyContinuation?252:(r.opening?(i>0&&rows[i-1].kind==='gap'?120:390):0))),false);p.SetSpacingAfter(0,false);
   optional(p,'SetSpacingLine',[C.line,'auto']);optional(p,'SetJc',['left']);optional(p,'SetContextualSpacing',[false]);optional(p,'SetKeepNext',[r.kind==='heading'||r.kind==='investigation'||(r.kind==='diagnosis'&&i+1<rows.length&&rows[i+1].kind==='sub')]);optional(p,'SetKeepLines',[false]);optional(p,'SetWidowControl',[true]);
   p.RemoveAllElements();
   for(var z=0;z<r.runs.length;z++)p.AddElement(r.runs[z]);
@@ -86,7 +110,7 @@ window.formatCoastalLetter=function(){
  }
  ps[end].SetSpacingBefore(closingSpace,false);ps[end].SetSpacingAfter(0,false);
  for(i=rows.length-1;i>=0;i--)if(rows[i].drop){rows[i].p.Delete();removed++;}
- return 'OK: v35 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' blank/placeholder paragraphs. Review before saving.';
+ return 'OK: v36 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' source/blank paragraphs (investigation pairs merged: '+merged+'). Review before saving.';
  }catch(e){return 'ERROR: '+(e.message||e)+'. Undo formatting if any changes occurred.';}
  },false,true,function(result){clearTimeout(watchdog);btn.disabled=false;status(result||'ERROR: No confirmation returned by editor. Review document before saving.');});
  } catch(e){clearTimeout(watchdog);btn.disabled=false;status('ERROR: '+(e.message||e));}
@@ -96,6 +120,6 @@ window.testCoastalConnection=function(){
  var timer=setTimeout(function(){el.disabled=false;status('ERROR: Editor did not answer the read-only test.');},15000);
  try{window.Asc.plugin.callCommand(function(){try{var doc=Api.GetDocument(),ps=doc.GetAllParagraphs(),a=-1,b=-1;for(var i=0;i<ps.length;i++){var t=ps[i].GetText().trim();if(a<0&&/^Dear\b/i.test(t))a=i;else if(a>=0&&/^(Yours\s+(sincerely|faithfully)|Kind regards|Best regards)\b/i.test(t)){b=i;break;}}var run=Api.CreateRun();var modern=typeof Api.HexColor==='function';if(modern){run.SetColor(Api.HexColor('#066C6B'));run.SetColor(Api.HexColor('#000000'));}else{run.SetColor(6,108,107);run.SetColor(0,0,0);}return 'Connection OK; paragraphs: '+ps.length+'; body boundaries: '+(a>=0&&b>a?'found':'NOT FOUND')+'; colour test: '+(modern?'HEX':'legacy RGB')+' accepted';}catch(e){return 'ERROR: '+(e.message||e);}},false,false,function(result){clearTimeout(timer);el.disabled=false;status(result||'ERROR: No response data returned.');});}catch(e){clearTimeout(timer);el.disabled=false;status('ERROR: '+(e.message||e));}
 };
-window.Asc.plugin.init=function(){status('Coastal Formatter v35 loaded — click Format current letter.');};
+window.Asc.plugin.init=function(){status('Coastal Formatter v36 loaded — click Format current letter.');};
 window.Asc.plugin.button=function(){this.executeCommand('close','');};
 })(window);
