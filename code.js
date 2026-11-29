@@ -30,15 +30,15 @@ window.formatCoastalLetter=function(){
   var t=r.t, visible=raw(r.p,true).trim(), m=t.match(/^(?:\*\*)?(\d+)[.)]\s+(.+)$/), native=visible!==t&&/^\d+[.)]\s/.test(visible);
   if((mode==='ASSESSMENT / KEY ISSUES'||mode==='PLAN')&&(m||native)){
    count++;r.kind=mode==='PLAN'?'plan':'diagnosis';var content=m?m[2]:t;content=content.replace(/^(?:\d+[.)]\s+)+/,'').replace(/^\*\*|\*\*$/g,'');r.out=count+'. '+content;
-   if(r.kind==='diagnosis'){var k=r.out.indexOf(' — ');if(k<0)k=r.out.indexOf(' – ');if(k>0)r.split=k;}
+   if(r.kind==='diagnosis'){var k=r.out.indexOf(' — ');if(k<0)k=r.out.indexOf(' – ');if(k>0){r.split=k;r.suffix=r.out.slice(k+3).trim();}}
   }else if(/^[–—•-]\s+/.test(t)){r.kind='sub';r.out=t.replace(/^[–—•-]\s+/,'– ');}
   else {r.out=t;if(mode==='ASSESSMENT / KEY ISSUES'||mode==='PLAN')mode='';
-   if(mode==='INVESTIGATIONS'&&(/^\*[^*]+\*$/.test(t)||/^(?:(?:complex|diagnostic|ambulatory|in-lab|home|postural)\s+)?(?:RFTs?|PFTs?|PSG|CT\b|HRCT\b|CTPA\b|CXR\b|PET\b|MRI\b|spirometry|blood tests?|ABG\b|VBG\b|6MWT\b|echocardiogram|ECG\b|bronchoscopy|EBUS\b|pathology|sputum|sleep study|polysomnography|(?:CPAP|APAP|PAP|NIV|ASV|BPAP|VAuto)\s+(?:download|titration)|MSLT\b|MWT\b|actigraphy|oximetry)/i.test(t)&&/\s[–—-]\s/.test(t))){r.kind='investigation';r.out=t.replace(/^\*|\*$/g,'');}
+   if(mode==='INVESTIGATIONS'&&(/^\*[^*]+\*$/.test(t)||/^(?:(?:previous|prior|baseline|repeat|serial|current|follow-up|complex|diagnostic|ambulatory|in-lab|home|postural)\s+)*(?:RFTs?\b|PFTs?\b|lung function\b|PSG|CT\b|HRCT\b|CTPA\b|CXR\b|PET\b|MRI\b|spirometry|blood tests?|ABG\b|VBG\b|6MWT\b|echocardiogram|ECG\b|bronchoscopy|EBUS\b|pathology|sputum|sleep study|polysomnography|(?:CPAP|APAP|PAP|NIV|ASV|BPAP|VAuto)\s+(?:download|titration)|MSLT\b|MWT\b|actigraphy|oximetry)/i.test(t)&&/\s[–—-]\s/.test(t))){r.kind='investigation';r.out=t.replace(/^\*|\*$/g,'');}
   }
  }
  // New reference: one bullet per investigation, bold italic label, regular results.
  // Restrict conversions to recognised investigation titles inside INVESTIGATIONS.
- function invName(t){return /^(?:(?:complex|diagnostic|ambulatory|in-lab|home|postural)\s+)?(?:RFTs?|PFTs?|PSG|CT\b|HRCT\b|CTPA\b|CXR\b|PET\b|MRI\b|spirometry|blood tests?|ABG\b|VBG\b|6MWT\b|echocardiogram|ECG\b|bronchoscopy|EBUS\b|pathology|sputum|sleep study|polysomnography|(?:CPAP|APAP|PAP|NIV|ASV|BPAP|VAuto)\s+(?:download|titration)|MSLT\b|MWT\b|actigraphy|oximetry|microbiology|CPET\b|FeNO\b|RHC\b|pleural fluid|mannitol|methacholine)/i.test(t);}
+ function invName(t){return /^(?:(?:previous|prior|baseline|repeat|serial|current|follow-up|complex|diagnostic|ambulatory|in-lab|home|postural)\s+)*(?:RFTs?\b|PFTs?\b|lung function\b|PSG|CT\b|HRCT\b|CTPA\b|CXR\b|PET\b|MRI\b|spirometry|blood tests?|ABG\b|VBG\b|6MWT\b|echocardiogram|ECG\b|bronchoscopy|EBUS\b|pathology|sputum|sleep study|polysomnography|(?:CPAP|APAP|PAP|NIV|ASV|BPAP|VAuto)\s+(?:download|titration)|MSLT\b|MWT\b|actigraphy|oximetry|microbiology|CPET\b|FeNO\b|RHC\b|pleural fluid|mannitol|methacholine)/i.test(t);}
  var inInv=false, merged=0;
  for(i=0;i<rows.length;i++){
   var r=rows[i];if(r.h){inInv=r.h==='INVESTIGATIONS';continue;}if(r.drop||!inInv)continue;
@@ -96,6 +96,12 @@ window.formatCoastalLetter=function(){
  // Exercise both colours on a detached run before changing any live paragraph.
  setColor(probe,true);setColor(probe,false);
  function makeRun(t,b,it,h){var run=Api.CreateRun();run.AddText(t);run.SetFontFamily(C.font);run.SetFontSize(h?C.heading:C.body);run.SetBold(b);run.SetItalic(it);run.SetUnderline(false);setColor(run,h);return run;}
+ var splitCount=0, splitSkipped=0;
+ for(i=0;i<rows.length;i++){var r=rows[i];if(r.drop||!r.suffix)continue;
+  if(typeof Api.CreateParagraph!=='function'||typeof r.p.InsertParagraph!=='function'){splitSkipped++;continue;}
+  var sp=Api.CreateParagraph();
+  try{sp.SetIndLeft(480);sp.SetIndFirstLine(-200);sp.SetSpacingBefore(0,false);sp.SetSpacingAfter(0,false);optional(sp,'SetSpacingLine',[C.line,'auto']);optional(sp,'SetJc',['left']);optional(sp,'SetContextualSpacing',[false]);optional(sp,'SetKeepNext',[false]);optional(sp,'SetKeepLines',[false]);optional(sp,'SetWidowControl',[true]);sp.AddElement(makeRun('– '+r.suffix,false,false,false));if(txt(sp)!=='– '+r.suffix){splitSkipped++;continue;}r.suffixParagraph=sp;}catch(e){splitSkipped++;}
+ }
  for(i=0;i<rows.length;i++){var r=rows[i];if(r.drop)continue;r.runs=r.kind==='invbullet'?[makeRun('•    ',false,false,false),makeRun(r.label,true,true,false),makeRun(' '+r.result,false,false,false)]:r.split?[makeRun(r.out.slice(0,r.split),true,false,false),makeRun(r.out.slice(r.split),false,false,false)]:[makeRun(r.out,r.kind==='heading'||r.kind==='diagnosis',r.kind==='investigation',r.kind==='heading')];}
  for(i=0;i<rows.length;i++){
   var r=rows[i],p=r.p;if(r.drop)continue;
@@ -104,13 +110,18 @@ window.formatCoastalLetter=function(){
   p.SetIndLeft(r.kind==='invbullet'?720:r.kind==='sub'?480:(r.kind==='diagnosis'||r.kind==='plan'?C.indent:0));p.SetIndFirstLine(r.kind==='invbullet'?-360:r.kind==='sub'?-200:(r.kind==='diagnosis'||r.kind==='plan'?-C.indent:0));
   p.SetSpacingBefore(r.kind==='heading'?(r.h==='CLINICAL IMPRESSION'?C.impressionBefore:C.before):(r.history?r.historySpace:(r.historyContinuation?252:(r.opening?(i>0&&rows[i-1].kind==='gap'?120:390):0))),false);p.SetSpacingAfter(0,false);
   optional(p,'SetSpacingLine',[C.line,'auto']);optional(p,'SetJc',['left']);optional(p,'SetContextualSpacing',[false]);optional(p,'SetKeepNext',[r.kind==='heading'||r.kind==='investigation'||(r.kind==='diagnosis'&&i+1<rows.length&&rows[i+1].kind==='sub')]);optional(p,'SetKeepLines',[false]);optional(p,'SetWidowControl',[true]);
+  if(r.suffixParagraph){
+   var added=p.InsertParagraph(r.suffixParagraph,'after',true);
+   if(!added||txt(added)!=='– '+r.suffix)return 'ERROR: Diagnosis subpoint insertion could not be verified. Undo formatting before continuing.';
+   r.out=r.out.slice(0,r.split);r.runs=[r.runs[0]];splitCount++;optional(p,'SetKeepNext',[true]);
+  }
   p.RemoveAllElements();
   for(var z=0;z<r.runs.length;z++)p.AddElement(r.runs[z]);
   if(txt(p)!==r.out)return 'ERROR: Paragraph text verification failed. Undo formatting before continuing.';
  }
  ps[end].SetSpacingBefore(closingSpace,false);ps[end].SetSpacingAfter(0,false);
  for(i=rows.length-1;i>=0;i--)if(rows[i].drop){rows[i].p.Delete();removed++;}
- return 'OK: v36 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' source/blank paragraphs (investigation pairs merged: '+merged+'). Review before saving.';
+ return 'OK: v37 formatted '+(rows.length-removed)+' paragraphs; removed '+removed+' source/blank paragraphs (investigation pairs merged: '+merged+'; diagnosis suffixes separated: '+splitCount+'; unsupported splits: '+splitSkipped+'). Review before saving.';
  }catch(e){return 'ERROR: '+(e.message||e)+'. Undo formatting if any changes occurred.';}
  },false,true,function(result){clearTimeout(watchdog);btn.disabled=false;status(result||'ERROR: No confirmation returned by editor. Review document before saving.');});
  } catch(e){clearTimeout(watchdog);btn.disabled=false;status('ERROR: '+(e.message||e));}
@@ -120,6 +131,6 @@ window.testCoastalConnection=function(){
  var timer=setTimeout(function(){el.disabled=false;status('ERROR: Editor did not answer the read-only test.');},15000);
  try{window.Asc.plugin.callCommand(function(){try{var doc=Api.GetDocument(),ps=doc.GetAllParagraphs(),a=-1,b=-1;for(var i=0;i<ps.length;i++){var t=ps[i].GetText().trim();if(a<0&&/^Dear\b/i.test(t))a=i;else if(a>=0&&/^(Yours\s+(sincerely|faithfully)|Kind regards|Best regards)\b/i.test(t)){b=i;break;}}var run=Api.CreateRun();var modern=typeof Api.HexColor==='function';if(modern){run.SetColor(Api.HexColor('#066C6B'));run.SetColor(Api.HexColor('#000000'));}else{run.SetColor(6,108,107);run.SetColor(0,0,0);}return 'Connection OK; paragraphs: '+ps.length+'; body boundaries: '+(a>=0&&b>a?'found':'NOT FOUND')+'; colour test: '+(modern?'HEX':'legacy RGB')+' accepted';}catch(e){return 'ERROR: '+(e.message||e);}},false,false,function(result){clearTimeout(timer);el.disabled=false;status(result||'ERROR: No response data returned.');});}catch(e){clearTimeout(timer);el.disabled=false;status('ERROR: '+(e.message||e));}
 };
-window.Asc.plugin.init=function(){status('Coastal Formatter v36 loaded — click Format current letter.');};
+window.Asc.plugin.init=function(){status('Coastal Formatter v37 loaded — click Format current letter.');};
 window.Asc.plugin.button=function(){this.executeCommand('close','');};
 })(window);
