@@ -1,0 +1,27 @@
+{
+  "name": "Coastal Discharge Formatter",
+  "guid": "asc.{B98B9563-1E06-42F8-94B8-DC39F08600CE}",
+  "version": "1.1.0",
+  "baseUrl": "",
+  "variations": [
+    {
+      "description": "Format a Coastal discharge summary",
+      "url": "index.html",
+      "icons": [
+        "icon.png",
+        "icon@2x.png"
+      ],
+      "isViewer": false,
+      "EditorsSupport": [
+        "word"
+      ],
+      "isVisual": true,
+      "isModal": false,
+      "isInsideMode": true,
+      "initDataType": "none",
+      "initData": "",
+      "buttons": [],
+      "type": "panel"
+    }
+  ]
+}
