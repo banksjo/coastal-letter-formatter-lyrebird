@@ -1,10 +1,10 @@
 function coastalDischarge(){
     // Xestro template V3. Recognition is by paragraph text, never patient details or fixed row numbers.
-    var started=false;
+    var started=false,phase="reading",rowNo=0;
     try {
         var doc=Api.GetDocument(),ps=doc.GetAllParagraphs(),rows=[],titles=[],end=-1,stop=-1;
         function text(p){return p.GetText({Numbering:false,NewLineSeparator:"\n",ParaSeparator:"\n",TabSymbol:"\t",Math:true}).replace(/\r\n?/g,"\n");}
-        function key(s){return s.trim().replace(/[:\s]+$/,"").replace(/[–—‑-]/g," ").replace(/\s+/g," ").toUpperCase();}
+        function key(s){return s.replace(/[\u200B\uFEFF]/g,"").trim().replace(/[:\s]+$/,"").replace(/[–—‑-]/g," ").replace(/\s+/g," ").toUpperCase();}
         function heading(k){
             if(/^(?:DISCHARGE |FINAL )?DIAGNOS(?:IS|ES)$/.test(k))return 1;
             if(/^(?:OUTPATIENT )?FOLLOW UP(?: PLAN| ARRANGEMENTS)?$/.test(k))return 2;
@@ -37,7 +37,7 @@ function coastalDischarge(){
         while(stop>start+1&&!rows[stop-1].t)stop--;
         if(stop<=start+1||stop-start>1200)return "boundary";
         var plan=[],layout=[],first=-1,sec=0,seen={},sections=0,drop=null,inv=[],invSize=0;
-        function add(r,at,s,kind){if(s)plan.push({p:r.p,b:r.off+at,s:s,kind:kind});}
+        function add(r,at,s,kind){if(s)plan.push({p:r.p,b:r.off+at,s:s,kind:kind,line:i-start+1,sec:sec,whole:r.single&&s===r.t});}
         function next(n){while(n<stop&&!rows[n].t)n++;return n;}
         first=next(start+1);
         if(first>=stop)return "order";
@@ -46,8 +46,8 @@ function coastalDischarge(){
             var len=m?m[0].length:hr.t.length;
             hospital=len<hr.t.length?first:next(first+1);
             if(hospital>=stop||rows[hospital].h||/^(admission|discharge) date\b/i.test(rows[hospital].t))return "hospital";
-            if(!hr.single)return "hospital";
-            drop={p:hr.p,b:hr.off,s:hr.t.slice(0,len),only:hospital!==first};
+            
+            drop={p:hr.p,b:hr.off,s:hr.t.slice(0,len),only:hospital!==first,plain:hr.single};
         }else if(!hr.h && !/^(?:admission|discharge) date\b/i.test(hr.t) &&
             (/\b(?:hospital|clinic|medical cent(?:re|er)|health service|infirmary)\b/i.test(hr.t)|| (next(first+1)<stop&&/^admission date\b/i.test(rows[next(first+1)].t))))hospital=first;
         for(i=start;i<stop;i++){
@@ -83,25 +83,73 @@ function coastalDischarge(){
         }
         if(sections<2||!(seen[1]||seen[2]||seen[3]))return "order";
         if(inv.length<=4&&invSize<650)for(i=0;i<inv.length-1;i++)inv[i].keep=true;
-        function get(x){var q=x.p.GetRange(x.b,x.b+x.s.length);return q&&text(q)===x.s?q:null;}
-        for(i=0;i<plan.length;i++)if(!get(plan[i]))return "range";
-        if(drop){var dq=get(drop);if(!dq||typeof dq.Delete!=="function")return "hospital";}
+        // Range reads can include a paragraph marker, omit edge spaces or fold nonbreaking spaces.
+        // Normalisation is for style comparisons only. Never use it to verify a deletion.
+        function norm(s){return s.replace(/[\u200b\ufeff]/g,"").replace(/\s+/g," ").trim();}
+        var notes=[],skipped=0,styled=0,sectionsNamed=["admission","diagnoses","follow-up","course","investigations","background","allergies","medications","advice"];
+        function note(x){
+            var label=(x.kind==="title"?"title":sectionsNamed[x.sec||0])+" (line "+x.line+")";
+            if(notes.indexOf(label)<0)notes.push(label);
+            skipped++;
+        }
+        function readRange(p,a,b){
+            try{return a===null?p.GetRange():p.GetRange(a,b);}catch(e){return null;}
+        }
+        function matches(q,s){try{return q&&norm(s)!==""&&norm(text(q))===norm(s);}catch(e){return false;}}
+        function get(x){
+            var q;
+            if(x.whole){
+                q=readRange(x.p,null,null);
+                if(matches(q,x.s))return q;
+            }
+            q=readRange(x.p,x.b,x.b+x.s.length);
+            if(matches(q,x.s))return q;
+            // Search only in this paragraph. Accept a unique, exact match for the intended wording.
+            if(!x.whole && x.s.trim().length>2){
+                var original=text(x.p),w=x.s.trim(),at=original.indexOf(w);
+                if(at>=0&&at===original.lastIndexOf(w)){
+                    q=readRange(x.p,at,at+w.length);
+                    if(matches(q,w))return q;
+                }
+            }
+            return null;
+        }
         var modern=typeof Api.HexColor==="function",green=modern?Api.HexColor("#066C6B"):null,black=modern?Api.HexColor("#000000"):null;
         function set(p,fn,args){if(typeof p[fn]==="function")p[fn].apply(p,args);}
-        started=true;
-        for(i=plan.length-1;i>=0;i--){
-            var x=plan[i],q=get(x),c=x.kind,g=c==="title"||c==="hospital"||c==="heading";
-            if(!q)return "partial";
-            if(q.SetFontFamily("Arial")===false||q.SetFontSize(c==="title"?14:c==="hospital"?12:11)===false)return "partial";
-            if(c!=="body"&&q.SetBold(true)===false)return "partial";
-            if(c==="test"&&q.SetItalic(true)===false)return "partial";
-            if(modern){if(q.SetColor(g?green:black)===false)return "partial";}
-            else if(q.SetColor(g?6:0,g?108:0,g?107:0,false)===false)return "partial";
+        function font(q,c){
+            var g=c==="title"||c==="hospital"||c==="heading";
+            if(q.SetFontFamily("Arial")===false||q.SetFontSize(c==="title"?14:c==="hospital"?12:11)===false)return false;
+            if(c!=="body"&&q.SetBold(true)===false)return false;
+            if(c==="test"&&q.SetItalic(true)===false)return false;
+            if(modern)return q.SetColor(g?green:black)!==false;
+            return q.SetColor(g?6:0,g?108:0,g?107:0,false)!==false;
         }
+        // Style before any optional label removal. A mismatch stays local to that text span.
+        phase="text";
+        for(i=plan.length-1;i>=0;i--){
+            var x=plan[i],q=get(x);rowNo=x.line;
+            if(!q){note(x);continue;}
+            started=true;
+            if(!font(q,x.kind))return "partial";
+            styled++;
+        }
+        if(!styled)return "unmatched";
+        var remove=null;
+        if(drop && drop.plain){
+            try{
+                var exact=readRange(drop.p,drop.b,drop.b+drop.s.length);
+                if(exact&&text(exact)===drop.s&&typeof exact.Delete==="function"&&/^hospital\s*:?\s*$/i.test(drop.s)){
+                    remove=exact;
+                }
+            }catch(ignore){}
+        }
+        phase="spacing";
         var blanks=0;
         for(i=0;i<layout.length;i++){
             var a=layout[i],p=a.row.p,empty=a.kind==="empty";
+            rowNo=i+1;
             if(!a.row.single)continue;
+            if(drop&&drop.only&&a.row===hr&&!remove)continue;
             var before=a.kind==="heading"?Math.max(0,240-20*blanks):a.kind==="label"&&blanks?Math.max(0,140-20*blanks):0;
             if(empty)blanks++;else blanks=0;
             set(p,"SetSpacingBefore",[before,false]);set(p,"SetSpacingAfter",[a.kind==="title"?120:a.bullet?40:0,false]);
@@ -113,11 +161,15 @@ function coastalDischarge(){
             if(i>0&&layout[i-1].kind==="empty"&&a.kind==="body"&&!a.sec)set(p,"SetSpacingBefore",[180,false]);
         }
         if(drop){
+            phase="label";rowNo=first-start+1;
             var beforeText=text(drop.p),expect=beforeText.slice(0,drop.b)+beforeText.slice(drop.b+drop.s.length);
-            dq=get(drop);if(!dq||dq.Delete()===false||text(drop.p)!==expect)return "partial";
+            if(remove&&text(remove)===drop.s&&beforeText.slice(drop.b,drop.b+drop.s.length)===drop.s){
+                if(remove.Delete()===false||text(drop.p)!==expect)return "partial";
+            }else note({line:rowNo,kind:"hospital",sec:0});
         }
+        if(skipped)return "review|"+notes.slice(0,3).join(", ")+(notes.length>3?" and "+(notes.length-3)+" more":"");
         return "done";
-    }catch(err){return started?"partial":"version";}
+    }catch(err){return started?"error|"+phase+" at line "+rowNo:"version";}
 }
 
 (function(){
@@ -130,16 +182,16 @@ function testEditor(){
  return d.GetRangeBySelect && p.length && p[0].GetRange && p[0].GetText ? "connected":"version";
  }catch(e){return "version";}
 }
-var msg={connected:"Connection OK. No document changes.",done:"Formatted. Review the headings, results and signature before saving.",title:"No changes. Check for exactly one standalone Discharge Summary of Hospital Admission title.",hospital:"Check the hospital name and label. Use separate paragraphs or remove just the Hospital label and retry.",boundary:"No changes. Check the title and Yours sincerely paragraphs and the text between them.",order:"No changes. Check the hospital line and section headings.",range:"No changes. Check for embedded fields or complex formatting in the clinical body.",version:"Required editor features unavailable. Check the ONLYOFFICE version.",partial:"Formatting stopped. Undo this run and check the draft before trying again."};
+var msg={connected:"Connection OK. No document changes.",done:"Formatted. Review the headings, results and signature before saving.",title:"No changes. Check for exactly one standalone Discharge Summary of Hospital Admission title.",hospital:"Check the hospital name and label. Use separate paragraphs or remove just the Hospital label and retry.",boundary:"No changes. Check the title and Yours sincerely paragraphs and the text between them.",order:"No changes. Check the hospital line and section headings.",unmatched:"No changes. No text spans matched in this editor.",version:"Required editor features unavailable. Check the ONLYOFFICE version.",partial:"Formatting stopped. Undo this run and check the draft before trying again."};
 function run(test){
  lock(true);state(test?"Testing connection…":"Checking summary…");
  var expired=false;
  var timer=setTimeout(function(){expired=true;state("No response. Review the document before reopening the panel.");},15000);
- function finish(code){clearTimeout(timer);if(expired)return;lock(false);state(msg[code]||"No status returned. Check the draft.");}
+ function finish(code){clearTimeout(timer);if(expired)return;lock(false);if(typeof code==="string"&&code.indexOf("review|")===0){state("Formatted matched text. Check skipped formatting in "+code.slice(7)+". Lines count from the title.");return;}if(typeof code==="string"&&code.indexOf("error|")===0){state("Stopped during "+code.slice(6)+". Undo this run before retrying.");return;}state(msg[code]||"No status returned. Check the draft.");}
  try{window.Asc.plugin.callCommand(test?testEditor:coastalDischarge,false,!test,finish);}catch(e){finish("version");}
 }
 if(window.Asc && window.Asc.plugin){
-window.Asc.plugin.init=function(){el("formatBtn").onclick=function(){run(false);};el("testBtn").onclick=function(){run(true);};lock(false);state("Coastal Discharge v1.3 ready.");};
+window.Asc.plugin.init=function(){el("formatBtn").onclick=function(){run(false);};el("testBtn").onclick=function(){run(true);};lock(false);state("Coastal Discharge v1.4 ready.");};
 window.Asc.plugin.button=function(){this.executeCommand("close","");};
 }else{window.addEventListener("load",function(){state("Editor bridge unavailable. Check plugin installation.");});}
 })();
