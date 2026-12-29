@@ -88,7 +88,7 @@ function coastalDischarge() {
                 b=(local?u.pos:start+offsets[x.index])+x.at;
                 q=(local?u.para:doc).GetRange(b,b+x.text.length);
                 if(!valid(q,x))return false;
-                x.range=q;
+                x.range=q;x.container=local?u.para:doc;x.b=b;
             }
             return true;
         }
@@ -103,13 +103,52 @@ function coastalDischarge() {
         }
         started=true;
         for(j=plan.length-1;j>=0;j--){
-            var item=plan[j],range=item.range,head=item.style==="heading";
+            var item=plan[j],range=item.container.GetRange(item.b,item.b+item.text.length),head=item.style==="heading";
             if(read(range)!==item.text)return "partial";
-            if(range.SetFontFamily("Arial")===false || range.SetFontSize(head?24:22)===false)return "partial";
+            if(range.SetFontFamily("Arial")===false || range.SetFontSize(head?12:11)===false)return "partial";
             if(item.style!=="body" && range.SetBold(true)===false)return "partial";
             if(item.style==="test" && range.SetItalic(true)===false)return "partial";
             if(modern){if(range.SetColor(head?green:black)===false)return "partial";}
             else if(range.SetColor(head?6:0,head?108:0,head?107:0,false)===false)return "partial";
+        }
+        // Xestro range API uses points in the supplied export. Paragraph spacing is in twips.
+        function apply(p,method,args) {
+            if(typeof p[method]==="function")p[method].apply(p,args);
+        }
+        var layout=autoRows;
+        if(!layout && sel && sel.GetAllParagraphs){
+            var selected=sel.GetAllParagraphs(),temp=[];
+            for(var sp=0;sp<selected.length;sp++){
+                var st=read(selected[sp]).replace(/\n$/,"");
+                if(st!==lines[sp]||st.indexOf("\n")>=0){temp=[];break;}
+                temp.push({para:selected[sp],line:st,pos:0});
+            }
+            if(temp.length && temp.length===lines.length)layout=temp;
+        }
+        if(layout){
+            var inv=[],size=0,section=0,arr=[];
+            for(var a=0;a<layout.length;a++){
+                var row=layout[a],text=row.line.trim(),key=text.toUpperCase().replace(/:$/,"").trim();
+                var hh=headings.indexOf(key);
+                if(hh>0)section=hh;
+                if(row.pos!==0||read(row.para).replace(/\n$/,"")!==row.line)continue;
+                var info={p:row.para,t:text,heading:hh>0,bullet:/^[•▪●]\s/.test(text),keep:hh>0||/^(hospital:|admission date:.*|general practitioner|respiratory physician|unchanged|commenced|changed|held|ceased|commenced \/ changed)$/i.test(text)};
+                if(section===4&&hh<1&&text){inv.push(info);size+=text.length;}
+                arr.push(info);
+            }
+            if(inv.length<=4 && size<650)for(var hidx=0;hidx<inv.length-1;hidx++)inv[hidx].keep=true;
+            for(var z=0;z<arr.length;z++){
+                var v=arr[z],para2=v.p;
+                if(!v.t && (z===0||z===arr.length-1))continue;
+                apply(para2,"SetSpacingBefore",[v.heading?60:0,false]);
+                apply(para2,"SetSpacingAfter",[v.bullet?40:0,false]);
+                apply(para2,"SetSpacingLine",v.t?[240,"auto"]:[60,"exact"]);
+                apply(para2,"SetContextualSpacing",[false]);
+                apply(para2,"SetJc",["left"]);
+                apply(para2,"SetKeepNext",[v.keep||!v.t]);
+                apply(para2,"SetKeepLines",[v.t.length<650]);
+                if(v.bullet){apply(para2,"SetIndLeft",[240]);apply(para2,"SetIndFirstLine",[-240]);}
+            }
         }
         return "done";
     }catch(err){return started?"partial":"version";}
@@ -134,7 +173,7 @@ function run(test){
  try{window.Asc.plugin.callCommand(test?testEditor:coastalDischarge,false,!test,finish);}catch(e){finish("version");}
 }
 if(window.Asc && window.Asc.plugin){
-window.Asc.plugin.init=function(){el("formatBtn").onclick=function(){run(false);};el("testBtn").onclick=function(){run(true);};lock(false);state("Coastal Discharge v1.1 ready.");};
+window.Asc.plugin.init=function(){el("formatBtn").onclick=function(){run(false);};el("testBtn").onclick=function(){run(true);};lock(false);state("Coastal Discharge v1.2 ready.");};
 window.Asc.plugin.button=function(){this.executeCommand("close","");};
 }else{window.addEventListener("load",function(){state("Editor bridge unavailable. Check plugin installation.");});}
 })();
